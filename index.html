@@ -1,0 +1,1666 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Citoesqueleto: A Arquitetura Dinâmica das Células</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* == Theme Colors for Cytoskeleton == */
+            --repouso-color: #3b82f6;      /* Blue for Filamentos Intermediários */
+            --graduado-color: #eab308;     /* Yellow for Microtúbulos */
+            --acao-color: #ec4899;         /* Pink/Magenta for Microfilamentos (Actina) */
+
+            /* Glow/Highlight Colors for light theme */
+            --repouso-glow: rgba(59, 130, 246, 0.2);
+            --graduado-glow: rgba(234, 179, 8, 0.2);
+            --acao-glow: rgba(236, 72, 153, 0.2);
+            
+            /* Theme Border Colors for light theme */
+            --repouso-border: rgba(59, 130, 246, 0.4);
+            --graduado-border: rgba(234, 179, 8, 0.4);
+            --acao-border: rgba(236, 72, 153, 0.4);
+
+            /* Light Theme Palette */
+            --bg-main: #f8fafc;
+            --text-primary: #1e293b;
+            --text-secondary: #475569;
+        }
+
+        html { scroll-behavior: smooth; }
+        body { 
+            font-family: 'Inter', sans-serif; 
+            color: var(--text-primary);
+            overflow-x: hidden;
+            background-color: var(--bg-main);
+            transition: background-color 0.5s ease-in-out; /* For quiz feedback */
+        }
+        
+        /* == Background color flash for Quiz == */
+        body.correct-bg { background-color: #dcfce7; }
+        body.incorrect-bg { background-color: #fee2e2; }
+
+        /* Animated background shapes */
+        .background-container {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            overflow: hidden;
+            z-index: -2;
+        }
+        .light-bubble {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(140px);
+            opacity: 0.15; 
+            animation: moveBubble 35s infinite alternate;
+        }
+        .light-bubble.b1 { width: 45vw; height: 45vw; top: 5%; left: -10%; background: var(--repouso-color); animation-duration: 40s; }
+        .light-bubble.b2 { width: 45vw; height: 45vw; top: 40%; left: 70%; background: var(--acao-color); animation-duration: 35s; }
+        .light-bubble.b3 { width: 50vw; height: 50vw; top: 60%; left: 10%; background: var(--graduado-color); animation-duration: 45s; }
+
+        @keyframes moveBubble {
+            0% { transform: translate(0, 0) scale(1); }
+            100% { transform: translate(15vw, -20vh) scale(1.2); }
+        }
+        
+        /* Dynamic background glows for transitions */
+        .dynamic-bg-glow {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 150vmax;
+            height: 150vmax;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: 0;
+            transition: opacity 1.5s ease-in-out;
+            z-index: -1;
+        }
+        #bg-filamentos-intermediarios { background-color: var(--repouso-color); }
+        #bg-microtubulos { background-color: var(--graduado-color); }
+        #bg-microfilamentos { background-color: var(--acao-color); }
+
+        .section-container {
+            width: 100%;
+            padding: 7rem 2rem;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            position: relative;
+            z-index: 1;
+        }
+        
+        #hero { 
+            min-height: 90vh; 
+            padding-top: 2rem; 
+            padding-bottom: 2rem;
+        }
+        #hero h1 { 
+            font-size: clamp(2.8rem, 7vw, 5rem); 
+            font-weight: 800; 
+            letter-spacing: -0.05em; 
+            text-shadow: 0 0 20px rgba(0,0,0,0.05);
+        }
+        #hero p { 
+            font-size: clamp(1.1rem, 2.5vw, 1.35rem); 
+            max-width: 650px; 
+            color: var(--text-secondary);
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .section-header-card {
+            position: relative;
+            background: rgba(255, 255, 255, 0.35);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 1.5rem;
+            padding: 2.5rem;
+            margin-bottom: 3rem;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
+            text-align: center;
+            max-width: 1200px;
+            width: 100%;
+            overflow: hidden;
+            z-index: 2;
+            opacity: 0;
+            transform: translateY(50px);
+            transition: opacity 0.5s ease-out, transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+        .section-header-card.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        .section-header-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+            z-index: 1;
+        }
+        .section-header-card > * {
+             position: relative;
+             z-index: 2;
+        }
+        .section-header-card .section-title {
+            margin-bottom: 1rem;
+        }
+        #hero .section-header-card { margin-bottom: 0; } 
+
+        .section-title { font-size: clamp(2.2rem, 5.5vw, 4rem); font-weight: 800; letter-spacing: -0.04em; color: var(--text-primary); position: relative; }
+        .section-subtitle { 
+            font-size: clamp(1rem, 2vw, 1.2rem); 
+            max-width: 700px; 
+            color: var(--text-secondary); 
+            margin-bottom: 0;
+            margin-left: auto; 
+            margin-right: auto; 
+        }
+
+        .topics-grid {
+            width: 100%;
+            max-width: 1200px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 1.5rem;
+            align-items: start;
+        }
+
+        .topic-card {
+            position: relative;
+            background: rgba(255, 255, 255, 0.35);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 1.5rem;
+            transition: all 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            opacity: 0;
+            transform: translateY(50px);
+            transition: opacity 0.5s ease-out, transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+        
+        .topic-card.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        
+        .topic-card:nth-child(1) { transition-delay: 0.05s; }
+        .topic-card:nth-child(2) { transition-delay: 0.1s; }
+        .topic-card:nth-child(3) { transition-delay: 0.15s; }
+        .topic-card:nth-child(4) { transition-delay: 0.2s; }
+        .topic-card:nth-child(5) { transition-delay: 0.25s; }
+
+
+        .topic-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+            transition: box-shadow 0.4s ease;
+            z-index: 1;
+        }
+        
+        .topic-card:hover::before { 
+            box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8);
+        }
+        
+        .topic-card > div {
+            position: relative;
+            z-index: 2;
+        }
+
+        .topic-card:hover { 
+            transform: translateY(-5px);
+            border-color: rgba(255, 255, 255, 0.3); 
+        }
+        
+        .topic-card .summary { 
+            color: var(--text-primary);
+            text-shadow: none;
+            font-size: 1.125rem; 
+            font-weight: 600; 
+            padding: 1.5rem; 
+            cursor: pointer; 
+            outline: none; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+        }
+        .topic-card .summary::after { 
+            content: '+'; 
+            font-size: 1.5rem; 
+            font-weight: 400; 
+            color: var(--text-secondary);
+            text-shadow: none;
+            transition: transform 0.3s ease-in-out; 
+        }
+        .topic-card.is-open > .summary::after { transform: rotate(45deg); }
+        .topic-card.is-open > .summary { 
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2); 
+        }
+        
+        .topic-content-wrapper {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease-in-out;
+        }
+        .topic-content { 
+            padding: 1.5rem; 
+            font-size: 0.95rem; 
+            color: var(--text-secondary);
+            text-shadow: none;
+        }
+
+        .image-bubble {
+            position: relative;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 1.25rem;
+            padding: 0.75rem;
+            margin-top: 1rem;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+        }
+        .image-bubble:hover {
+            transform: scale(1.03);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.1);
+        }
+        .image-bubble svg {
+            width: 100%;
+            height: auto;
+            border-radius: 0.75rem;
+            display: block;
+        }
+        
+        #filamentos-intermediarios .topic-card.is-open {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.08), inset 0 0 0 2px var(--repouso-border);
+        }
+        #microtubulos .topic-card.is-open {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.08), inset 0 0 0 2px var(--graduado-border);
+        }
+        #microfilamentos .topic-card.is-open {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.08), inset 0 0 0 2px var(--acao-border);
+        }
+        
+        #filamentos-intermediarios .topic-card.is-open:hover {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1), inset 0 0 0 2px rgba(59, 130, 246, 0.6);
+        }
+        #microtubulos .topic-card.is-open:hover {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1), inset 0 0 0 2px rgba(234, 179, 8, 0.6);
+        }
+        #microfilamentos .topic-card.is-open:hover {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1), inset 0 0 0 2px rgba(236, 72, 153, 0.6);
+        }
+        
+        .term { 
+            text-decoration: none; 
+            cursor: pointer; 
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 0.6rem;
+            transition: all 0.2s ease-in-out;
+            text-shadow: none;
+        }
+        #filamentos-intermediarios .term { background-color: var(--repouso-glow); color: #1d4ed8; }
+        #microtubulos .term { background-color: var(--graduado-glow); color: #a16207; }
+        #microfilamentos .term { background-color: var(--acao-glow); color: #9d174d; }
+        .term:hover { 
+            filter: brightness(1.15); 
+        }
+
+        /* Modal Styling */
+        #modal-overlay {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-color: rgba(248, 250, 252, 0.5);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 1rem;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+            z-index: 1000;
+        }
+        #modal-overlay.visible {
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.4s ease;
+        }
+        
+        #modal-content {
+            background: rgba(255, 255, 255, 0.55); 
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: var(--text-primary);
+            box-shadow: 0 25px 50px -12px rgba(0,0,0,0.15);
+            border-radius: 2rem;
+            position: relative;
+            width: 90%;
+            max-width: 500px;
+            transform: scale(0.95);
+            transition: transform 0.4s ease;
+            overflow: hidden; 
+        }
+        
+        #modal-content.image-modal {
+             max-width: 650px;
+        }
+        
+        #modal-content::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+            z-index: 1;
+        }
+
+        #modal-overlay.visible #modal-content { 
+            transform: scale(1);
+        }
+        
+        #modal-content.theme-filamentos-intermediarios { box-shadow: 0 25px 50px -12px rgba(0,0,0,0.15), inset 0 0 0 2px var(--repouso-border); }
+        #modal-content.theme-microtubulos { box-shadow: 0 25px 50px -12px rgba(0,0,0,0.15), inset 0 0 0 2px var(--graduado-border); }
+        #modal-content.theme-microfilamentos { box-shadow: 0 25px 50px -12px rgba(0,0,0,0.15), inset 0 0 0 2px var(--acao-border); }
+        
+        #modal-header, #modal-description {
+            position: relative;
+            z-index: 2;
+        }
+
+        #modal-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            background: transparent;
+            text-align: center;
+            padding: 1.5rem 3.5rem;
+        }
+        
+        #modal-title { 
+            font-size: 1.75rem; 
+            font-weight: 700; 
+            text-shadow: none;
+        }
+        #modal-header.theme-filamentos-intermediarios #modal-title { color: var(--repouso-color); }
+        #modal-header.theme-microtubulos #modal-title { color: var(--graduado-color); }
+        #modal-header.theme-microfilamentos #modal-title { color: var(--acao-color); }
+        
+        #modal-description { font-size: 1.05rem; color: var(--text-secondary); line-height: 1.7; padding: 1.5rem 2rem 2rem 2rem; }
+        
+        #modal-image-container {
+            padding: 1.5rem;
+            display: flex;
+            justify-content: center;
+        }
+        #modal-image-container svg {
+            width: 100%;
+            max-width: 450px;
+            height: auto;
+            border-radius: 1rem;
+        }
+
+        #modal-close-btn {
+            position: absolute;
+            top: 1rem; right: 1rem;
+            background: rgba(0,0,0,0.05);
+            border: none;
+            border-radius: 50%;
+            width: 2.5rem; height: 2.5rem;
+            cursor: pointer; 
+            transition: background-color 0.2s ease, transform 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            color: var(--text-secondary);
+            z-index: 3;
+        }
+        #modal-close-btn:hover { background: rgba(0,0,0,0.1); transform: scale(1.1); }
+        
+        .footer-signature { text-align: center; padding: 4rem 1rem; background-color: transparent; color: #94a3b8; }
+        ul { list-style-position: inside; padding-left: 0.5rem;}
+        li { margin-bottom: 0.5rem; }
+
+        /* == Quiz Styles == */
+        #quiz-section {
+             background: rgba(255, 255, 255, 0.2);
+             backdrop-filter: blur(15px);
+             -webkit-backdrop-filter: blur(15px);
+             border-top: 1px solid rgba(255, 255, 255, 0.3);
+             padding-bottom: 4rem;
+        }
+
+        .quiz-container {
+            max-width: 800px;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 2rem;
+            padding: 2.5rem;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+            position: relative;
+        }
+        
+        #progress-bar-container {
+            width: 100%;
+            max-width: 800px;
+            background-color: rgba(255, 255, 255, 0.4);
+            border-radius: 9999px;
+            padding: 0.5rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        #progress-bar-fill {
+            height: 1.5rem;
+            background: linear-gradient(90deg, #4ade80, #3b82f6);
+            border-radius: 9999px;
+            transition: width 0.5s ease-in-out;
+            text-align: center;
+            color: white;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.875rem;
+        }
+        #progress-label {
+            text-align: center;
+            margin-top: 0.75rem;
+            margin-bottom: 2rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        
+        /* New Question Counter Display */
+        #question-counter-display {
+            position: absolute;
+            top: 2.5rem;
+            right: 2.5rem;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: white;
+            transition: all 0.3s ease;
+        }
+        #question-counter-display.facil-bg { background-color: #22c55e; }
+        #question-counter-display.media-bg { background-color: #f59e0b; }
+        #question-counter-display.dificil-bg { background-color: #ef4444; }
+        
+        /* Timer Display Styles */
+        #timer-display {
+            position: absolute;
+            top: 2.5rem;
+            left: 2.5rem;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background-color: rgba(255,255,255,0.4);
+            border: 3px solid var(--text-secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            transition: all 0.3s ease;
+        }
+        #timer-display.warning {
+            border-color: #f59e0b;
+            color: #b45309;
+            transform: scale(1.1);
+        }
+        #timer-display.danger {
+            border-color: #ef4444;
+            color: #991b1b;
+            transform: scale(1.1);
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        
+        #quiz-question {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 2rem;
+            padding: 0 96px; /* Space for timer and difficulty */
+            text-align: center;
+        }
+        
+        #quiz-options {
+            list-style: none;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .quiz-option {
+            background-color: rgba(255,255,255,0.7);
+            border: 1px solid rgba(0,0,0,0.05);
+            border-radius: 1rem;
+            padding: 1.25rem;
+            font-size: 1.1rem;
+            cursor: pointer;
+            transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, background-color 0.2s ease-out;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.07);
+            will-change: transform, box-shadow;
+        }
+
+        .quiz-option:hover {
+            transform: translateY(-3px);
+            background-color: white;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+        }
+        
+        .quiz-option.disabled { cursor: not-allowed; opacity: 0.7; }
+        .quiz-option.correct-answer {
+            border-color: #22c55e;
+            background-color: #f0fdf4;
+            color: #15803d;
+            font-weight: 600;
+        }
+        .quiz-option.incorrect-answer {
+            border-color: #ef4444;
+            background-color: #fef2f2;
+            color: #b91c1c;
+            font-weight: 600;
+        }
+        
+        /* === NEW AND MODIFIED BUTTON STYLES === */
+        #quiz-start-btn, #restart-quiz-btn {
+            background: rgba(255, 255, 255, 0.4);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            font-weight: 700;
+            padding: 1rem 2.5rem;
+            border-radius: 1rem;
+            font-size: 1.2rem;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+        
+        #quiz-start-btn { color: var(--text-primary); }
+        #quiz-start-btn:disabled { 
+            cursor: not-allowed; 
+            background: rgba(226, 232, 240, 0.5);
+            color: #94a3b8;
+        }
+
+        #restart-quiz-btn {
+            color: var(--acao-color);
+            margin-top: 2rem;
+        }
+        
+        #reset-progress-btn {
+            color: #475569; /* slate-600 */
+            background: none;
+            font-size: 0.9rem;
+            font-weight: 600;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+        }
+
+        #quiz-start-btn:hover, #restart-quiz-btn:hover {
+            transform: scale(1.05);
+            background: rgba(255, 255, 255, 0.6);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+        }
+
+        #reset-progress-btn:hover {
+             color: var(--text-primary);
+             text-decoration: underline;
+        }
+        /* === END NEW STYLES === */
+        
+        #quiz-results { text-align: center; }
+        
+        #quiz-results h3 {
+             font-size: 2rem;
+             font-weight: 700;
+             margin-bottom: 1.5rem;
+        }
+
+        #quiz-percentage {
+            font-size: 3.5rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            margin-bottom: 2rem;
+            width: 150px;
+            height: 150px;
+            background: rgba(255, 255, 255, 0.4);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-left: auto;
+            margin-right: auto;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+        
+        .results-stats {
+            display: flex;
+            justify-content: center;
+            gap: 1.5rem;
+            margin-bottom: 2.5rem;
+            font-size: 1.1rem;
+        }
+        
+        .stat-correct, .stat-incorrect {
+            font-weight: 600;
+            color: var(--text-primary);
+            padding: 0.5rem 1.25rem;
+            border-radius: 9999px;
+            transition: all 0.2s ease-in-out;
+        }
+
+        .stat-correct { background-color: rgba(34, 197, 94, 0.25); }
+        .stat-incorrect { background-color: rgba(239, 68, 68, 0.25); }
+        
+        #missed-topics-list {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.75rem;
+            list-style: none;
+            padding: 0;
+            margin-top: 1rem;
+        }
+
+        .missed-topic-bubble {
+            background-color: #f1f5f9;
+            color: var(--text-secondary);
+            padding: 0.5rem 1rem;
+            border-radius: 9999px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+            border: 2px solid transparent;
+        }
+
+        .missed-topic-bubble:hover {
+            background-color: #e2e8f0;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+        }
+
+        .missed-topic-bubble.visited-topic {
+            border-color: #22c55e;
+            background-color: #f0fdf4;
+            color: #166534;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="background-container">
+        <div class="light-bubble b1"></div>
+        <div class="light-bubble b2"></div>
+        <div class="light-bubble b3"></div>
+        <div class="dynamic-bg-glow" id="bg-filamentos-intermediarios"></div>
+        <div class="dynamic-bg-glow" id="bg-microtubulos"></div>
+        <div class="dynamic-bg-glow" id="bg-microfilamentos"></div>
+    </div>
+
+    <section id="hero" class="section-container">
+        <div class="section-header-card">
+            <h1>Citoesqueleto</h1>
+            <p class="mt-4">Uma jornada interativa pela rede de filamentos proteicos que dá forma, suporte e movimento às células.</p>
+        </div>
+    </section>
+    
+    <section id="filamentos-intermediarios" class="section-container">
+        <div class="section-header-card">
+            <h2 class="section-title">Filamentos Intermediários</h2>
+            <p class="section-subtitle">Os 'cabos de aço' da célula, proporcionando resistência mecânica e suporte estrutural contra o estresse.</p>
+        </div>
+        <div class="topics-grid">
+            <div class="topic-card" id="topic-fi-estrutura">
+                <div class="summary">Estrutura e Montagem</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Assemelham-se a uma corda trançada, feita de vários fios longos para máxima resistência à tração.</li>
+                            <li>Monômeros proteicos se associam para formar <span class="term" data-description="A unidade inicial, onde duas cadeias de monômeros se enrolam uma na outra.">dímeros supertorcidos</span>.</li>
+                            <li>Dois dímeros se alinham de forma alternada (antiparalela) para formar um <span class="term" data-description="A associação de dois dímeros de forma antiparalela, o que faz com que as duas extremidades do tetrâmero sejam idênticas.">tetrâmero</span>.</li>
+                            <li>Oito tetrâmeros se associam lateralmente para formar o filamento.</li>
+                            <li>O resultado é um filamento forte e, crucialmente, <span class="term" data-description="Ao contrário dos microtúbulos e da actina, os filamentos intermediários não têm uma extremidade (+) e uma (-). Suas duas extremidades são quimicamente iguais.">não polarizado</span>.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-fi-tipos">
+                <div class="summary">Tipos e Localização</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Divididos em duas grandes classes: Citoplasmáticos e Nucleares.</li>
+                            <li><span class="term" data-description="Encontrados em células epiteliais. Essenciais para a resistência da pele e formam estruturas como cabelos e unhas.">Filamentos de Queratina</span>: Em células epiteliais (pele).</li>
+                            <li><span class="term" data-description="Encontrados em células de tecidos conectivos, células musculares e células gliais (que dão suporte aos neurônios).">Vimentina e Relacionados</span>: Em tecidos conectivos, musculares e gliais.</li>
+                            <li><span class="term" data-description="Encontrados em células nervosas (neurônios). Dão suporte estrutural e força aos longos axônios.">Neurofilamentos</span>: Em células nervosas.</li>
+                            <li><span class="term" data-description="Formam uma rede (a lâmina nuclear) sob o envelope nuclear em TODAS as células animais, dando suporte ao núcleo.">Lâminas Nucleares</span>: No núcleo de todas as células animais.</li>
+                        </ul>
+                        <div class="image-bubble" id="svg-tipos-fi" data-img-svg="true" data-img-alt="Diagrama dos Tipos de Filamentos Intermediários" data-img-description="Este diagrama mostra a divisão dos Filamentos Intermediários. Eles se dividem em CITOPLASMÁTICOS (Queratina, Vimentina, Neurofilamentos) e NUCLEARES (Lâminas Nucleares).">
+                            <svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" class="text-sm font-sans">
+                                <title>Tipos de Filamentos Intermediários</title>
+                                <rect x="0" y="0" width="400" height="300" fill="#f8fafc" />
+                                <g text-anchor="middle" font-weight="600">
+                                    <rect x="100" y="10" width="200" height="40" fill="#dbeafe" stroke="#60a5fa" rx="8"/>
+                                    <text x="200" y="35" fill="#1e3a8a">FILAMENTOS INTERMEDIÁRIOS</text>
+                                    
+                                    <line x1="200" y1="50" x2="200" y2="80" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="120" y1="80" x2="280" y2="80" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="120" y1="80" x2="120" y2="100" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="280" y1="80" x2="280" y2="100" stroke="#60a5fa" stroke-width="2"/>
+                                    
+                                    <rect x="70" y="100" width="100" height="40" fill="#e0f2fe" rx="8"/>
+                                    <text x="120" y="125" fill="#0c4a6e">Citoplasmáticos</text>
+                                    
+                                    <rect x="230" y="100" width="100" height="40" fill="#e0f2fe" rx="8"/>
+                                    <text x="280" y="125" fill="#0c4a6e">Nucleares</text>
+                                    
+                                    <line x1="120" y1="140" x2="120" y2="160" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="60" y1="160" x2="180" y2="160" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="60" y1="160" x2="60" y2="180" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="120" y1="160" x2="120" y2="180" stroke="#60a5fa" stroke-width="2"/>
+                                    <line x1="180" y1="160" x2="180" y2="180" stroke="#60a5fa" stroke-width="2"/>
+                                    
+                                    <line x1="280" y1="140" x2="280" y2="180" stroke="#60a5fa" stroke-width="2"/>
+
+                                    <rect x="20" y="180" width="80" height="60" fill="white" stroke="#93c5fd" rx="5"/>
+                                    <text x="60" y="205" fill="#1e40af">Queratina</text>
+                                    <text x="60" y="225" font-size="10px" fill="#1d4ed8">(Cél. Epiteliais)</text>
+                                    
+                                    <rect x="80" y="180" width="80" height="60" fill="white" stroke="#93c5fd" rx="5"/>
+                                    <text x="120" y="205" fill="#1e40af">Vimentina</text>
+                                    <text x="120" y="225" font-size="10px" fill="#1d4ed8">(Músculo, Glia...)</text>
+                                    
+                                    <rect x="140" y="180" width="80" height="60" fill="white" stroke="#93c5fd" rx="5"/>
+                                    <text x="180" y="205" fill="#1e40af">Neurofilam.</text>
+                                    <text x="180" y="225" font-size="10px" fill="#1d4ed8">(Neurônios)</text>
+
+                                    <rect x="240" y="180" width="80" height="60" fill="white" stroke="#93c5fd" rx="5"/>
+                                    <text x="280" y="205" fill="#1e40af">Lâminas</text>
+                                    <text x="280" y="225" font-size="10px" fill="#1d4ed8">(Todas as células)</text>
+                                </g>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-fi-funcao">
+                <div class="summary">Função: Resistência e Suporte</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Função principal: permitir que as células resistam ao <span class="term" data-description="Força mecânica de estiramento ou pressão aplicada sobre a célula.">estresse mecânico</span> (distensão).</li>
+                            <li>Eles distribuem o efeito de forças aplicadas localmente, evitando que a célula se rompa.</li>
+                            <li>Na periferia, ancoram-se em junções célula-célula chamadas <span class="term" data-description="Estruturas de junção que 'soldam' duas células vizinhas, ancorando seus filamentos intermediários.">Desmossomos</span>.</li>
+                            <li>No núcleo, formam a <span class="term" data-description="Uma rede de filamentos intermediários (lâminas) que fica sob o envelope nuclear, dando-lhe forma e suporte.">Lâmina Nuclear</span>, que fortalece o envelope nuclear.</li>
+                            <li>A lâmina nuclear se dissocia e remonta a cada divisão celular, um processo controlado por <span class="term" data-description="A adição e remoção de grupos fosfato, que age como um 'interruptor' para desmontar e remontar os filamentos da lâmina.">fosforilação</span>.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+             <div class="topic-card" id="topic-fi-doencas">
+                <div class="summary">Doenças Associadas</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Mutações em genes da <span class="term" data-description="Um tipo de filamento intermediário encontrado na epiderme (camada externa da pele).">queratina</span> causam a <span class="term" data-description="Uma doença genética rara onde a pele é extremamente frágil e forma bolhas facilmente ao menor atrito ou pressão, pois as células da epiderme se rompem.">Epidermólise Bolhosa Simples</span>.</li>
+                            <li>Defeitos em um tipo de <span class="term" data-description="Os filamentos intermediários que formam a estrutura de suporte do núcleo.">lâmina nuclear</span> estão associados à <span class="term" data-description="Uma doença rara que causa envelhecimento prematuro grave em crianças, provavelmente devido à instabilidade nuclear.">Progéria</span>.</li>
+                            <li>Mutações na <span class="term" data-description="Uma proteína acessória crucial que 'amarra' os filamentos intermediários a outros filamentos (microtúbulos, actina) e a junções celulares.">Plectina</span> causam uma doença devastadora que combina sintomas de epidermólise bolhosa (pele), distrofia muscular e neurodegeneração.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="microtubulos" class="section-container">
+         <div class="section-header-card">
+            <h2 class="section-title">Microtúbulos</h2>
+            <p class="section-subtitle">As 'estradas' dinâmicas da célula, usadas para transporte interno, organização e divisão celular.</p>
+        </div>
+        <div class="topics-grid">
+            <div class="topic-card" id="topic-mt-estrutura">
+                <div class="summary">Estrutura e Polaridade</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>São tubos proteicos longos, ocos e rígidos.</li>
+                            <li>Formados por subunidades de <span class="term" data-description="A proteína globular que forma os microtúbulos. É um dímero, composto por duas partes: α-tubulina e β-tubulina.">tubulina</span> (dímeros de α-tubulina e β-tubulina).</li>
+                            <li>Os dímeros se alinham para formar 13 <span class="term" data-description="Cada uma das 13 'colunas' lineares de dímeros de tubulina que formam a parede do microtúbulo.">protofilamentos</span> paralelos que compõem o cilindro.</li>
+                            <li>Possuem <span class="term" data-description="As duas extremidades do microtúbulo são diferentes. Isso é essencial para o transporte direcionado (cinesinas vão para um lado, dineínas para o outro).">polaridade</span> estrutural:</li>
+                            <li><span class="term" data-description="A extremidade onde a α-tubulina está exposta. Geralmente ancorada no centrossomo.">Extremidade menos (-)</span>: Com α-tubulina exposta.</li>
+                            <li><span class="term" data-description="A extremidade onde a β-tubulina está exposta. É a extremidade onde o crescimento (polimerização) é mais rápido.">Extremidade mais (+)</span>: Com β-tubulina exposta.</li>
+                            <li>Formam também estruturas estáveis como <span class="term" data-description="O 'motor' dos cílios e flagelos, composto por um arranjo estável '9+2' de microtúbulos.">cílios e flagelos</span> (arranjo "9+2").</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-mt-centrossomo">
+                <div class="summary">O Centrossomo (MTOC)</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Na maioria das células animais, os microtúbulos crescem a partir de uma estrutura central.</li>
+                            <li>Essa estrutura é o <span class="term" data-description="O principal Centro Organizador de Microtúbulos (MTOC) da célula. É dele que os microtúbulos se irradiam para organizar o citoplasma.">Centrossomo</span>.</li>
+                            <li>O centrossomo contém anéis de uma tubulina especial, a <span class="term" data-description="Um tipo especial de tubulina que forma um anel na matriz do centrossomo e serve como o 'molde' ou ponto de partida (sítio de nucleação) para o crescimento de um novo microtúbulo.">γ-tubulina (gama-tubulina)</span>.</li>
+                            <li>Esses anéis de γ-tubulina são os <span class="term" data-description="O ponto exato onde a montagem de um novo microtúbulo começa.">sítios de nucleação</span>.</li>
+                            <li>A extremidade menos (-) do microtúbulo fica inserida no centrossomo, e o crescimento (polimerização) ocorre na extremidade mais (+) em direção ao citoplasma.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-mt-instabilidade">
+                <div class="summary">Instabilidade Dinâmica e Fármacos</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Microtúbulos citoplasmáticos são dinâmicos: eles podem crescer (polimerizar) e encolher (despolimerizar) rapidamente.</li>
+                            <li>Esse comportamento é a <span class="term" data-description="A capacidade dos microtúbulos de alternar rapidamente entre um estado de crescimento e um estado de encolhimento. Essencial para a mitose.">instabilidade dinâmica</span>.</li>
+                            <li>É controlada pela hidrólise de <span class="term" data-description="Molécula de energia similar ao ATP. A tubulina ligada a GTP favorece a montagem, enquanto a tubulina-GDP favorece a desmontagem.">GTP</span>.</li>
+                            <li>Uma <span class="term" data-description="Quando a extremidade (+) do microtúbulo está cheia de tubulina-GTP, ela fica estável e o crescimento continua.">"capa de GTP"</span> na extremidade (+) estabiliza o filamento e favorece o crescimento.</li>
+                            <li>Se a hidrólise para GDP alcança a ponta, a capa é perdida e o microtúbulo despolimeriza (encurta).</li>
+                            <li>Fármacos antimitóticos (usados em quimioterapia) afetam esse processo:
+                                <ul>
+                                    <li><span class="term" data-description="Como a Colchicina, Vimblastina e Vincristina. Impedem a formação do fuso mitótico ao 'roubar' os dímeros livres.">Fármacos que impedem a polimerização</span>.</li>
+                                    <li><span class="term" data-description="Como o Paclitaxel (Taxol). 'Congelam' os microtúbulos, impedindo que eles encolham. O fuso mitótico fica disfuncional.">Fármacos que estabilizam (impedem a despolimerização)</span>.</li>
+                                </ul>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-mt-transporte">
+                <div class="summary">Transporte e Proteínas Motoras</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Os microtúbulos funcionam como "trilhos" para o transporte de vesículas e organelas.</li>
+                            <li>O transporte é realizado por <span class="term" data-description="Proteínas que 'andam' sobre os microtúbulos, carregando cargas. Elas usam energia (ATP) para se mover.">proteínas motoras</span>.</li>
+                            <li><span class="term" data-description="Uma proteína motora que se move em direção à extremidade mais (+) do microtúbulo. Geralmente transporta cargas do centro para a periferia da célula.">Cinesinas</span>: Movem-se em direção à extremidade mais (+).</li>
+                            <li><span class="term" data-description="Uma proteína motora que se move em direção à extremidade menos (-) do microtúbulo. Geralmente transporta cargas da periferia para o centro (transporte inverso).">Dineínas</span>: Movem-se em direção à extremidade menos (-).</li>
+                            <li>Defeitos na <span class="term" data-description="A dineína não serve apenas para transporte de vesículas, mas também é o motor que causa a curvatura de cílios e flagelos.">dineína ciliar</span> causam a <span class="term" data-description="Doença genética que causa cílios imóveis. Leva a infecções brônquicas (cílios não limpam o muco) e infertilidade masculina (flagelos dos espermatozoides não batem).">Síndrome de Kartagener</span>.</li>
+                        </ul>
+                         <div class="image-bubble" id="svg-motores-mt" data-img-svg="true" data-img-alt="Diagrama das Proteínas Motoras" data-img-description="Este diagrama ilustra um microtúbulo (cilindro verde) com suas extremidades (-) e (+). A Dineína (vermelho) é mostrada 'andando' para a extremidade menos (-). A Cinesina (rosa claro) é mostrada 'andando' para a extremidade mais (+).">
+                            <svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" class="text-sm font-sans">
+                                <title>Proteínas Motoras: Cinesina e Dineína</title>
+                                <rect x="0" y="0" width="400" height="200" fill="#f0fdf4" />
+                                
+                                <rect x="20" y="80" width="360" height="40" rx="20" fill="#15803d" stroke="#14532d" stroke-width="2"/>
+                                <text x="200" y="105" fill="white" font-weight="600" text-anchor="middle">Microtúbulo</text>
+                                
+                                <g text-anchor="middle" font-weight="bold">
+                                    <text x="40" y="145" fill="#1e3a8a">Extremidade</text>
+                                    <text x="40" y="165" font-size="20px" fill="#1e3a8a">menos (-)</text>
+                                    
+                                    <text x="360" y="145" fill="#9d174d">Extremidade</text>
+                                    <text x="360" y="165" font-size="20px" fill="#9d174d">mais (+)</text>
+                                </g>
+                                
+                                <g fill="#be123c">
+                                    <circle cx="280" cy="70" r="10"/>
+                                    <circle cx="300" cy="70" r="10"/>
+                                    <rect x="285" y="50" width="10" height="20"/>
+                                    <path d="M 285 50 L 290 30 L 295 50 Z"/>
+                                    <text x="290" y="20" text-anchor="middle" font-weight="600" fill="#be123c">Cinesina</text>
+                                </g>
+                                
+                                <g fill="#1d4ed8">
+                                    <circle cx="100" cy="70" r="12"/>
+                                    <circle cx="125" cy="70" r="12"/>
+                                    <rect x="108" y="45" width="10" height="25"/>
+                                    <path d="M 108 45 L 113 25 L 118 45 Z"/>
+                                    <text x="113" y="20" text-anchor="middle" font-weight="600" fill="#1d4ed8">Dineína</text>
+                                </g>
+                                
+                                <g fill="black" stroke="black" stroke-width="2">
+                                    <line x1="260" y1="40" x2="280" y2="40"/>
+                                    <path d="M 280 40 L 270 35 L 270 45 Z"/>
+                                    <text x="250" y="45" text-anchor="end" font-size="10px" font-weight="500">Direção</text>
+                                    
+                                    <line x1="150" y1="40" x2="130" y2="40"/>
+                                    <path d="M 130 40 L 140 35 L 140 45 Z"/>
+                                    <text x="160" y="45" font-size="10px" font-weight="500">Direção</text>
+                                </g>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="microfilamentos" class="section-container">
+        <div class="section-header-card">
+            <h2 class="section-title">Microfilamentos (Actina)</h2>
+            <p class="section-subtitle">Os 'músculos' e 'cabos' flexíveis da célula, essenciais para o movimento, forma celular e contração.</p>
+        </div>
+        <div class="topics-grid">
+            <div class="topic-card" id="topic-mf-estrutura">
+                <div class="summary">Estrutura e Polaridade</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>Formados por subunidades da proteína globular <span class="term" data-description="A proteína que compõe os microfilamentos. É uma das proteínas mais abundantes nas células eucarióticas.">Actina</span>.</li>
+                            <li>São os filamentos mais finos (cerca de 7 nm) e flexíveis do citoesqueleto.</li>
+                            <li>Estruturalmente, assemelham-se a uma hélice dupla.</li>
+                            <li>São <span class="term" data-description="Assim como os microtúbulos, os filamentos de actina têm duas extremidades diferentes, o que é vital para o movimento direcionado (como a contração muscular com a miosina).">polarizados</span>, possuindo uma <span class="term" data-description="A extremidade onde a adição (polimerização) de monômeros de actina é mais rápida.">extremidade mais (+)</span> e uma <span class="term" data-description="A extremidade onde a adição é mais lenta ou onde ocorre a dissociação (despolimerização).">extremidade menos (-)</span>.</li>
+                            <li>O crescimento é mais rápido na extremidade (+).</li>
+                            <li>Monômeros de actina livre ligam-se a <span class="term" data-description="Molécula de energia usada pela actina. A hidrólise de ATP para ADP no filamento afeta sua estabilidade, similar ao GTP nos microtúbulos.">ATP</span>, que é hidrolisado para ADP após a incorporação no filamento.</li>
+                        </ul>
+                        <div class="image-bubble" id="svg-actina-estrutura" data-img-svg="true" data-img-alt="Estrutura do Filamento de Actina" data-img-description="Este diagrama mostra um 'Monômero de Actina' (esfera rosa) se unindo para formar um filamento polarizado (dupla hélice rosa), que possui uma 'Extremidade menos (-)' e uma 'Extremidade mais (+)', onde o crescimento é mais rápido.">
+                            <svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" class="text-sm font-sans">
+                                <title>Estrutura do Filamento de Actina</title>
+                                <rect x="0" y="0" width="400" height="200" fill="#fff1f2" />
+                                
+                                <defs>
+                                    <circle id="actina-monomer" cx="0" cy="0" r="10" fill="#e11d48" stroke="#881337" stroke-width="1"/>
+                                </defs>
+                                
+                                <g transform="translate(60 100)">
+                                    <use href="#actina-monomer" />
+                                    <text x="0" y="30" text-anchor="middle" font-weight="600" fill="#9d174d">Monômero</text>
+                                    <text x="0" y="45" text-anchor="middle" font-weight="600" fill="#9d174d">de Actina</text>
+                                </g>
+                                
+                                <line x1="100" y1="100" x2="140" y2="100" stroke="#9d174d" stroke-width="3" marker-end="url(#arrowhead)"/>
+                                <defs>
+                                    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#9d174d"/>
+                                    </marker>
+                                </defs>
+
+                                <g transform="translate(160 100)">
+                                    <use href="#actina-monomer" x="0" y="0"/>
+                                    <use href="#actina-monomer" x="18" y="3"/>
+                                    <use href="#actina-monomer" x="36" y="0"/>
+                                    <use href="#actina-monomer" x="54" y="3"/>
+                                    <use href="#actina-monomer" x="72" y="0"/>
+                                    <use href="#actina-monomer" x="90" y="3"/>
+                                    <use href="#actina-monomer" x="108" y="0"/>
+                                    <use href="#actina-monomer" x="126" y="3"/>
+                                    <use href="#actina-monomer" x="144" y="0"/>
+                                    <use href="#actina-monomer" x="162" y="3"/>
+                                    <use href="#actina-monomer" x="180" y="0"/>
+                                    <use href="#actina-monomer" x="198" y="3"/>
+                                    
+                                    <use href="#actina-monomer" x="0" y="10"/>
+                                    <use href="#actina-monomer" x="18" y="7"/>
+                                    <use href="#actina-monomer" x="36" y="10"/>
+                                    <use href="#actina-monomer" x="54" y="7"/>
+                                    <use href="#actina-monomer" x="72" y="10"/>
+                                    <use href="#actina-monomer" x="90" y="7"/>
+                                    <use href="#actina-monomer" x="108" y="10"/>
+                                    <use href="#actina-monomer" x="126" y="7"/>
+                                    <use href="#actina-monomer" x="144" y="10"/>
+                                    <use href="#actina-monomer" x="162" y="7"/>
+                                    <use href="#actina-monomer" x="180" y="10"/>
+                                    <use href="#actina-monomer" x="198" y="7"/>
+                                </g>
+
+                                <text x="170" y="140" font-weight="600" fill="#9d174d">Extremidade (-)</text>
+                                <text x="350" y="140" font-weight="600" fill="#9d174d" text-anchor="end">Extremidade (+)</text>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-mf-funcoes">
+                <div class="summary">Funções no Movimento Celular</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>São essenciais para diversos tipos de movimento celular.</li>
+                            <li>Formam o <span class="term" data-description="Uma estrutura de actina e miosina que se forma no meio da célula durante a divisão celular e se 'aperta' para separar as duas células-filhas.">anel contrátil</span>, que causa a <span class="term" data-description="O processo final da divisão celular, onde o citoplasma é dividido em dois.">citocinese</span>.</li>
+                            <li>Permitem a <span class="term" data-description="O movimento de 'rastejar' das células, que depende da polimerização da actina para formar protrusões (lamelipódios e filopódios).">migração celular</span> e a <span class="term" data-description="O processo pelo qual as células 'engolem' partículas grandes, que depende da reorganização da actina.">fagocitose</span>.</li>
+                            <li>Formam o núcleo estrutural das <span class="term" data-description="Projeções da membrana plasmática, semelhantes a 'dedos', que aumentam a área de superfície da célula (ex: no intestino). A actina lhes dá forma e suporte.">microvilosidades</span>.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-mf-contracao">
+                <div class="summary">Contração Muscular (Miosina)</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>A função mais famosa da actina é na contração muscular.</li>
+                            <li>A actina forma os <span class="term" data-description="Os filamentos de actina no sarcômero.">filamentos delgados</span>.</li>
+                            <li>A <span class="term" data-description="Uma proteína motora que usa ATP para 'andar' sobre os filamentos de actina, gerando força.">Miosina</span> (especificamente Miosina II) é uma proteína motora que se liga à actina.</li>
+                            <li>A miosina forma os <span class="term" data-description="Os filamentos formados por Miosina II no sarcômero.">filamentos espessos</span>.</li>
+                            <li>No <span class="term" data-description="A unidade contrátil fundamental do músculo, composta por um arranjo ordenado de filamentos de actina e miosina.">sarcômero</span> (unidade contrátil), as cabeças de miosina puxam os filamentos de actina, deslizando-os uns sobre os outros e encurtando o músculo.</li>
+                            <li>Outras proteínas, como <span class="term" data-description="Proteína enrolada na actina que bloqueia o sítio de ligação da miosina em repouso.">Tropomiosina</span> e <span class="term" data-description="Complexo proteico que move a tropomiosina (quando o Cálcio se liga), permitindo a contração.">Troponina</span>, regulam essa interação.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="topic-card" id="topic-mf-proteinas-acessorias">
+                <div class="summary">Proteínas Acessórias (ABPs)</div>
+                <div class="topic-content-wrapper">
+                    <div class="topic-content">
+                        <ul>
+                            <li>O comportamento da actina é controlado por uma vasta gama de Proteínas de Ligação à Actina (ABPs).</li>
+                            <li><span class="term" data-description="Iniciam a formação (nucleação) de novos filamentos de actina.">Proteínas de nucleação</span>: Começam novos filamentos.</li>
+                            <li><span class="term" data-description="Ligam-se aos monômeros de actina livres no citoplasma, impedindo que eles se polimerizem. Isso mantém um 'estoque' de actina pronto para uso.">Proteínas de sequestro</span>: Ligam-se a monômeros livres.</li>
+                            <li><span class="term" data-description="Como a Fimbrina. Alinham os filamentos de actina em feixes paralelos e apertados, como nas microvilosidades.">Proteínas de enfeixamento</span>: Formam feixes (ex: Fimbrina).</li>
+                            <li><span class="term" data-description="Como a Espectrina. Formam redes mais frouxas, criando um 'gel' de actina, como o córtex celular sob a membrana plasmática.">Proteínas de interligação</span>: Formam redes (ex: Espectrina).</li>
+                            <li><span class="term" data-description="Bloqueiam uma das extremidades (geralmente a +) para estabilizar o filamento e impedir seu crescimento ou encolhimento.">Proteínas de capeamento</span>: Estabilizam as extremidades.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="quiz-section" class="section-container">
+        <div class="section-header-card">
+            <h2 class="section-title">Teste seu Conhecimento</h2>
+            <p class="section-subtitle">Vamos ver o que você aprendeu! Responda às perguntas a seguir para testar sua compreensão sobre o Citoesqueleto.</p>
+        </div>
+
+        <div id="quiz-area" class="w-full max-w-3xl flex flex-col items-center">
+            
+            <div id="progress-bar-container">
+                <div id="progress-bar-fill" style="width: 0%;">0%</div>
+            </div>
+            <div id="progress-label">Progresso: 0 de 60 questões dominadas</div>
+
+            <div id="quiz-container" class="quiz-container hidden">
+                <div id="timer-display">30</div>
+                <div id="question-counter-display"></div>
+                <h3 id="quiz-question"></h3>
+                <ul id="quiz-options"></ul>
+            </div>
+
+            <div id="quiz-results" class="quiz-container hidden">
+                <h3>Quiz Finalizado!</h3>
+                <div id="quiz-percentage">100%</div>
+                <div class="results-stats">
+                    <span id="stat-correct-count" class="stat-correct"></span>
+                    <span id="stat-incorrect-count" class="stat-incorrect"></span>
+                </div>
+                <h4 class="text-lg font-semibold mt-6 mb-2 text-slate-700">Tópicos para revisar:</h4>
+                <ul id="missed-topics-list"></ul>
+                 <button id="restart-quiz-btn">Novo Quiz</button>
+            </div>
+
+            <div id="start-area" class="flex flex-col items-center">
+                 <button id="quiz-start-btn">Começar Quiz</button>
+                 <button id="reset-progress-btn">Zerar Progresso</button>
+            </div>
+
+        </div>
+    </section>
+
+    <footer class="footer-signature">
+        <p>Feito por Rafael Chaves Sebe.</p>
+    </footer>
+
+    <div id="modal-overlay" class="fixed inset-0">
+        <div id="modal-content" class="relative">
+             <button id="modal-close-btn" class="absolute top-4 right-4 z-20">&times;</button>
+            <div id="modal-header" class="relative hidden">
+                <h3 id="modal-title"></h3>
+            </div>
+            <div id="modal-image-container" class="hidden">
+                </div>
+            <p id="modal-description"></p>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Observer for section background changes
+            const bgObserver = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    const glowId = `bg-${entry.target.id}`;
+                    const glowEl = document.getElementById(glowId);
+                    if (glowEl) {
+                        if (entry.isIntersecting) {
+                            glowEl.style.opacity = '0.25';
+                        } else {
+                            glowEl.style.opacity = '0';
+                        }
+                    }
+                });
+            }, { threshold: 0.4 }); 
+
+            document.querySelectorAll('#filamentos-intermediarios, #microtubulos, #microfilamentos').forEach(section => {
+                bgObserver.observe(section);
+            });
+
+            // Observer for card animations
+            const cardObserver = new IntersectionObserver((entries, observer) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('visible');
+                    } else if (entry.boundingClientRect.top > 0) {
+                        entry.target.classList.remove('visible');
+                    }
+                });
+            }, {
+                threshold: 0.01
+            });
+            document.querySelectorAll('.topic-card, .section-header-card').forEach(card => {
+                cardObserver.observe(card);
+            });
+
+            // Modal logic
+            const modalOverlay = document.getElementById('modal-overlay');
+            const modalContent = document.getElementById('modal-content');
+            const modalHeader = document.getElementById('modal-header');
+            const modalTitle = document.getElementById('modal-title');
+            const modalDescription = document.getElementById('modal-description');
+            const modalCloseBtn = document.getElementById('modal-close-btn');
+            const modalImageContainer = document.getElementById('modal-image-container');
+
+            function openModal() {
+                modalOverlay.classList.add('visible');
+                document.body.style.overflow = 'hidden';
+            }
+
+            const closeModal = () => {
+                modalOverlay.classList.remove('visible');
+                setTimeout(() => {
+                    if (!modalOverlay.classList.contains('visible')) {
+                         document.body.style.overflow = '';
+                         modalImageContainer.innerHTML = '';
+                    }
+                }, 400); 
+            };
+
+            // Event Listeners for Terms
+            document.querySelectorAll('.term').forEach(term => {
+                term.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    const title = term.textContent;
+                    const description = term.getAttribute('data-description');
+                    const parentSection = term.closest('section');
+                    let theme = 'filamentos-intermediarios'; 
+                    if (parentSection && parentSection.id) {
+                       if (parentSection.id === 'microtubulos') theme = 'microtubulos';
+                       else if (parentSection.id === 'microfilamentos') theme = 'microfilamentos';
+                    }
+                    
+                    modalContent.classList.remove('image-modal');
+                    modalHeader.classList.remove('hidden');
+                    modalImageContainer.classList.add('hidden');
+                    
+                    modalTitle.textContent = title;
+                    modalDescription.textContent = description;
+                    
+                    modalContent.className = 'relative'; 
+                    modalHeader.className = '';
+                    modalContent.classList.add(`theme-${theme}`);
+                    modalHeader.classList.add(`theme-${theme}`);
+                    
+                    openModal();
+                });
+            });
+
+             // Event Listeners for Images/SVGs
+            document.querySelectorAll('.image-bubble').forEach(bubble => {
+                bubble.addEventListener('click', () => {
+                    const isSvg = bubble.dataset.imgSvg === 'true';
+                    const description = bubble.dataset.imgDescription;
+                    const parentSection = bubble.closest('section');
+                     let theme = 'filamentos-intermediarios'; 
+                    if (parentSection && parentSection.id) {
+                       if (parentSection.id === 'microtubulos') theme = 'microtubulos';
+                       else if (parentSection.id === 'microfilamentos') theme = 'microfilamentos';
+                    }
+
+                    modalContent.classList.add('image-modal');
+                    modalHeader.classList.add('hidden');
+                    modalImageContainer.classList.remove('hidden');
+                    
+                    if (isSvg) {
+                       const svgElement = bubble.querySelector('svg');
+                       modalImageContainer.innerHTML = svgElement.outerHTML;
+                    } 
+                    
+                    modalDescription.textContent = description;
+
+                    modalContent.className = 'relative image-modal'; 
+                    modalContent.classList.add(`theme-${theme}`);
+
+                    openModal();
+                });
+            });
+
+            modalCloseBtn.addEventListener('click', closeModal);
+            modalOverlay.addEventListener('click', (event) => {
+                if (event.target === modalOverlay) closeModal();
+            });
+            
+            // Accordion logic
+            document.querySelectorAll('.topic-card .summary').forEach(summary => {
+                summary.addEventListener('click', (e) => {
+                    const card = e.currentTarget.parentElement;
+                    toggleAccordion(card);
+                });
+            });
+
+            function toggleAccordion(cardToToggle) {
+                const contentWrapper = cardToToggle.querySelector('.topic-content-wrapper');
+                const isOpen = cardToToggle.classList.contains('is-open');
+
+                const parentGrid = cardToToggle.closest('.topics-grid');
+                parentGrid.querySelectorAll('.topic-card.is-open').forEach(openCard => {
+                    if (openCard !== cardToToggle) {
+                        const otherContentWrapper = openCard.querySelector('.topic-content-wrapper');
+                        otherContentWrapper.style.maxHeight = '0px';
+                        openCard.classList.remove('is-open');
+                    }
+                });
+
+                if (isOpen) {
+                    contentWrapper.style.maxHeight = '0px';
+                    cardToToggle.classList.remove('is-open');
+                } else {
+                    const content = cardToToggle.querySelector('.topic-content');
+                    contentWrapper.style.maxHeight = content.scrollHeight + 'px';
+                    cardToToggle.classList.add('is-open');
+                }
+            }
+            
+            // ===================================
+            // == QUIZ LOGIC V4
+            // ===================================
+
+            const questionBank = [
+                // --- FÁCIL: 20 ---
+                { id: 1, difficulty: 'Fácil', question: "Qual dos seguintes NÃO é um dos três tipos de filamentos do citoesqueleto?", topic: "Tipos e Localização", options: ["Microtúbulos", "Filamentos de Miosina", "Filamentos Intermediários", "Filamentos de Actina"], correctAnswer: 1 },
+                { id: 2, difficulty: 'Fácil', question: "Qual filamento é o principal responsável pela resistência mecânica ao estresse?", topic: "Função: Resistência e Suporte", options: ["Microtúbulos", "Filamentos Intermediários", "Filamentos de Actina", "Miosina"], correctAnswer: 1 },
+                { id: 3, difficulty: 'Fácil', question: "Qual filamento é descrito como um 'tubo oco' feito de tubulina?", topic: "Estrutura e Polaridade", options: ["Microtúbulos", "Filamentos Intermediários", "Filamentos de Actina", "Queratina"], correctAnswer: 0 },
+                { id: 4, difficulty: 'Fácil', question: "Qual filamento é o mais fino e está envolvido no movimento celular e contração?", topic: "Estrutura e Polaridade", options: ["Microtúbulos", "Filamentos Intermediários", "Filamentos de Actina", "Neurofilamentos"], correctAnswer: 2 },
+                { id: 5, difficulty: 'Fácil', question: "A proteína principal dos microfilamentos é a...", topic: "Estrutura e Polaridade", options: ["Tubulina", "Queratina", "Vimentina", "Actina"], correctAnswer: 3 },
+                { id: 6, difficulty: 'Fácil', question: "A proteína principal dos microtúbulos é a...", topic: "Estrutura e Polaridade", options: ["Tubulina", "Queratina", "Actina", "Desmina"], correctAnswer: 0 },
+                { id: 7, difficulty: 'Fácil', question: "Filamentos de Queratina são um tipo de Filamento Intermediário encontrados em qual tipo de célula?", topic: "Tipos e Localização", options: ["Nervosas", "Musculares", "Epiteliais (Pele)", "Tecido conectivo"], correctAnswer: 2 },
+                { id: 8, difficulty: 'Fácil', question: "O que são Cinesinas e Dineínas?", topic: "Transporte e Proteínas Motoras", options: ["Proteínas motoras que andam sobre microtúbulos", "Tipos de filamentos intermediários", "Proteínas de ligação da actina", "Hormônios de crescimento celular"], correctAnswer: 0 },
+                { id: 9, difficulty: 'Fácil', question: "Qual estrutura celular organiza o crescimento da maioria dos microtúbulos?", topic: "O Centrossomo (MTOC)", options: ["Núcleo", "Centrossomo", "Mitocôndria", "Desmossomo"], correctAnswer: 1 },
+                { id: 10, difficulty: 'Fácil', question: "Os filamentos de actina são essenciais para a contração...", topic: "Contração Muscular (Miosina)", options: ["Nervosa", "Muscular", "Glandular", "Óssea"], correctAnswer: 1 },
+                { id: 11, difficulty: 'Fácil', question: "A Lâmina Nuclear, que dá suporte ao núcleo, é formada por qual tipo de filamento?", topic: "Tipos e Localização", options: ["Actina", "Microtúbulos", "Filamentos Intermediários", "Miosina"], correctAnswer: 2 },
+                { id: 12, difficulty: 'Fácil', question: "A Epidermólise Bolhosa Simples é uma doença que causa fragilidade na pele devido a mutações em qual proteína?", topic: "Doenças Associadas", options: ["Actina", "Tubulina", "Queratina", "Dineína"], correctAnswer: 2 },
+                { id: 13, difficulty: 'Fácil', question: "Qual filamento NÃO é polarizado (ou seja, suas extremidades são quimicamente iguais)?", topic: "Estrutura e Montagem", options: ["Microtúbulos", "Filamentos Intermediários", "Filamentos de Actina", "Todos são polarizados"], correctAnswer: 1 },
+                { id: 14, difficulty: 'Fácil', question: "Cílios e flagelos, usados para movimento, são estruturas feitas de qual filamento?", topic: "Estrutura e Polaridade", options: ["Actina", "Queratina", "Microtúbulos", "Vimentina"], correctAnswer: 2 },
+                { id: 15, difficulty: 'Fácil', question: "Qual filamento forma o anel contrátil durante a divisão celular (citocinese)?", topic: "Funções no Movimento Celular", options: ["Microtúbulos", "Filamentos Intermediários", "Filamentos de Actina", "Lâminas Nucleares"], correctAnswer: 2 },
+                { id: 16, difficulty: 'Fácil', question: "Qual o nome da unidade contrátil fundamental do músculo, que contém actina e miosina?", topic: "Contração Muscular (Miosina)", options: ["Sarcômero", "Desmossomo", "Centrossomo", "Axonema"], correctAnswer: 0 },
+                { id: 17, difficulty: 'Fácil', isGraphic: true, question: "Olhando o diagrama 'Proteínas Motoras', para qual extremidade a Cinesina se move?", topic: "Transporte e Proteínas Motoras", options: ["Extremidade mais (+)", "Extremidade menos (-)", "Para ambas", "Ela fica parada"], correctAnswer: 0 },
+                { id: 18, difficulty: 'Fácil', isGraphic: true, question: "Olhando o diagrama 'Proteínas Motoras', para qual extremidade a Dineína se move?", topic: "Transporte e Proteínas Motoras", options: ["Extremidade mais (+)", "Extremidade menos (-)", "Para ambas", "Ela fica parada"], correctAnswer: 1 },
+                { id: 19, difficulty: 'Fácil', isGraphic: true, question: "No diagrama 'Tipos de FI', os Neurofilamentos são citoplasmáticos ou nucleares?", topic: "Tipos e Localização", options: ["Citoplasmáticos", "Nucleares", "Ambos", "Nenhum"], correctAnswer: 0 },
+                { id: 20, difficulty: 'Fácil', isGraphic: true, question: "No diagrama 'Tipos de FI', as Lâminas Nucleares são encontradas em quais células?", topic: "Tipos e Localização", options: ["Apenas nervosas", "Apenas epiteliais", "Em todas as células animais", "Apenas musculares"], correctAnswer: 2 },
+                
+                // --- MÉDIA: 20 ---
+                { id: 21, difficulty: 'Média', question: "A 'instabilidade dinâmica' (crescimento e encolhimento rápidos) é uma característica chave de qual filamento?", topic: "Instabilidade Dinâmica e Fármacos", options: ["Filamentos de Actina", "Filamentos de Queratina", "Microtúbulos", "Filamentos Intermediários"], correctAnswer: 2 },
+                { id: 22, difficulty: 'Média', question: "O que é a 'capa de GTP' nos microtúbulos?", topic: "Instabilidade Dinâmica e Fármacos", options: ["Uma proteína motora", "A extremidade (-) do filamento", "Uma estrutura que impede a polimerização", "Uma região na extremidade (+) com tubulina-GTP que favorece o crescimento"], correctAnswer: 3 },
+                { id: 23, difficulty: 'Média', question: "O que acontece se a hidrólise de GTP para GDP na ponta do microtúbulo for mais rápida que a adição de novos dímeros?", topic: "Instabilidade Dinâmica e Fármacos", options: ["O microtúbulo cresce mais rápido", "Ocorre a despolimerização (encurtamento rápido)", "A dineína se liga mais fortemente", "O filamento se torna não polarizado"], correctAnswer: 1 },
+                { id: 24, difficulty: 'Média', question: "Os filamentos intermediários se montam a partir de qual unidade básica que se associa lateralmente?", topic: "Estrutura e Montagem", options: ["Dímeros de tubulina", "Monômeros de actina", "Tetrâmeros alternados", "Proteínas motoras"], correctAnswer: 2 },
+                { id: 25, difficulty: 'Média', question: "O que é um desmossomo?", topic: "Função: Resistência e Suporte", options: ["Uma junção que ancora microtúbulos ao núcleo", "Uma junção célula-célula que ancora filamentos intermediários", "O centro organizador de actina", "Uma proteína motora da actina"], correctAnswer: 1 },
+                { id: 26, difficulty: 'Média', question: "Qual a função da Plectina?", topic: "Doenças Associadas", options: ["Ligar filamentos intermediários a outros componentes do citoesqueleto (actina, microtúbulos)", "Causar a contração muscular", "Formar a lâmina nuclear", "Sequestrar monômeros de actina"], correctAnswer: 0 },
+                { id: 27, difficulty: 'Média', question: "A doença Progéria (envelhecimento prematuro) está associada a defeitos em qual componente?", topic: "Doenças Associadas", options: ["Queratina", "Lâminas Nucleares", "Actina", "Microtúbulos"], correctAnswer: 1 },
+                { id: 28, difficulty: 'Média', question: "Qual o nome do sítio de nucleação (ponto de partida) para o crescimento dos microtúbulos no centrossomo?", topic: "O Centrossomo (MTOC)", options: ["α-tubulina (alfa)", "β-tubulina (beta)", "γ-tubulina (gama)", "Actina-G"], correctAnswer: 2 },
+                { id: 29, difficulty: 'Média', question: "Proteínas de 'sequestro' de monômeros impedem a polimerização de qual filamento?", topic: "Proteínas Acessórias (ABPs)", options: ["Filamentos de Actina", "Microtúbulos", "Filamentos de Queratina", "Vimentina"], correctAnswer: 0 },
+                { id: 30, difficulty: 'Média', question: "A Fimbrina é uma proteína acessória da actina que causa...", topic: "Proteínas Acessórias (ABPs)", options: ["Corte dos filamentos", "Formação de feixes paralelos (enfeixamento)", "Ligação da actina à miosina", "Início de novos filamentos"], correctAnswer: 1 },
+                { id: 31, difficulty: 'Média', question: "O arranjo '9+2' (axonema) é a estrutura interna de quais componentes?", topic: "Estrutura e Polaridade", options: ["Microvilosidades", "Sarcômeros", "Cílios e Flagelos", "Desmossomos"], correctAnswer: 2 },
+                { id: 32, difficulty: 'Média', question: "A Síndrome de Kartagener, que causa infertilidade e infecções brônquicas, está ligada a defeitos em qual proteína?", topic: "Transporte e Proteínas Motoras", options: ["Queratina", "Cinesina ciliar", "Dineína ciliar", "Miosina"], correctAnswer: 2 },
+                { id: 33, difficulty: 'Média', question: "Fármacos como a Colchicina e Vincristina, usados no tratamento de câncer, afetam qual filamento, impedindo sua polimerização?", topic: "Instabilidade Dinâmica e Fármacos", options: ["Microtúbulos", "Actina", "Queratina", "Lâmina Nuclear"], correctAnswer: 0 },
+                { id: 34, difficulty: 'Média', question: "Como o fármaco Paclitaxel (Taxol) funciona no tratamento do câncer?", topic: "Instabilidade Dinâmica e Fármacos", options: ["Impede a polimerização dos microtúbulos", "Estabiliza os microtúbulos, impedindo a despolimerização", "Corta os filamentos de actina", "Destrói a lâmina nuclear"], correctAnswer: 1 },
+                { id: 35, difficulty: 'Média', question: "No sarcômero, qual proteína forma o 'filamento espesso'?", topic: "Contração Muscular (Miosina)", options: ["Actina", "Titina", "Miosina", "Disco Z"], correctAnswer: 2 },
+                { id: 36, difficulty: 'Média', question: "No sarcômero, qual proteína forma o 'filamento delgado'?", topic: "Contração Muscular (Miosina)", options: ["Actina", "Titina", "Miosina", "Linha M"], correctAnswer: 0 },
+                { id: 37, difficulty: 'Média', question: "A proteína motora Miosina 'anda' sobre qual filamento para causar a contração?", topic: "Contração Muscular (Miosina)", options: ["Microtúbulos", "Filamentos Intermediários", "Filamentos de Actina", "Queratina"], correctAnswer: 2 },
+                { id: 38, difficulty: 'Média', question: "Proteínas como a Espectrina são 'proteínas de interligação' da actina, formando...", topic: "Proteínas Acessórias (ABPs)", options: ["Feixes paralelos", "Redes (como o córtex celular)", "O anel contrátil", "Sítios de nucleação"], correctAnswer: 1 },
+                { id: 39, difficulty: 'Média', isGraphic: true, question: "Na montagem do FI (Page 9), o tetrâmero é formado pela associação de dois dímeros de forma...", topic: "Estrutura e Montagem", options: ["Polarizada (cabeça com cauda)", "Alternada (antiparalela)", "Circular", "Em feixe"], correctAnswer: 1 },
+                { id: 40, difficulty: 'Média', isGraphic: true, question: "Conforme o diagrama (Page 11), o que controla a dissociação e reorganização da lâmina nuclear durante a mitose?", topic: "Função: Resistência e Suporte", options: ["Hidrólise de ATP", "Fosforilação e Desfosforilação", "Ligação de cálcio", "Proteínas motoras (dineína)"], correctAnswer: 1 },
+
+                // --- DIFÍCIL: 20 ---
+                { id: 41, difficulty: 'Difícil', question: "Qual é a principal diferença estrutural entre a montagem de FIs e a de microtúbulos/actina?", topic: "Estrutura e Montagem", options: ["FI usam ATP, os outros GTP", "FI não são polarizados, os outros são", "FI são mais finos que a actina", "FI se desfazem com Colchicina"], correctAnswer: 1 },
+                { id: 42, difficulty: 'Difícil', question: "A montagem dos microtúbulos e dos filamentos de actina é regulada pela hidrólise de nucleotídeos. Quais são eles, respectivamente?", topic: "Instabilidade Dinâmica e Fármacos", options: ["ATP (actina) e GTP (tubulina)", "GTP (tubulina) e ATP (actina)", "GTP e GTP", "ATP e ATP"], correctAnswer: 1 },
+                { id: 43, difficulty: 'Difícil', question: "Durante a mitose, a lâmina nuclear se dissocia. O que acontece com os filamentos intermediários citoplasmáticos (como a queratina)?", topic: "Função: Resistência e Suporte", options: ["Eles permanecem intactos", "Eles também são dissociados (desmontados)", "Eles se ligam aos cromossomos", "Eles formam o fuso mitótico"], correctAnswer: 1 },
+                { id: 44, difficulty: 'Difícil', question: "Uma mutação na Plectina causa sintomas triplos (pele, músculo, nervos) por quê?", topic: "Doenças Associadas", options: ["A Plectina é a proteína principal desses 3 filamentos", "A Plectina é uma proteína acessória que interliga os 3 tipos de filamentos", "A Plectina controla a hidrólise de GTP", "A Plectina forma os desmossomos"], correctAnswer: 1 },
+                { id: 45, difficulty: 'Difícil', question: "Qual a diferença de dinâmica entre os FIs citoplasmáticos e os nucleares (lâminas)?", topic: "Função: Resistência e Suporte", options: ["Citoplasmáticos são estáveis; Nucleares (lâminas) se dissociam e reagrupam a cada divisão celular", "Nucleares são estáveis; Citoplasmáticos se dissociam a cada divisão", "Ambos são muito estáveis e nunca se desmontam", "Ambos se dissociam e reagrupam a cada divisão"], correctAnswer: 0 },
+                { id: 46, difficulty: 'Difícil', question: "Por que os fármacos antimitóticos (como Vincristina ou Paclitaxel) são eficazes contra o câncer?", topic: "Instabilidade Dinâmica e Fármacos", options: ["Eles destroem a lâmina nuclear, impedindo a divisão do núcleo", "Eles impedem a contração muscular das células cancerosas", "Eles afetam a dinâmica do fuso mitótico (microtúbulos), matando células em rápida divisão", "Eles bloqueiam a formação de filamentos de actina"], correctAnswer: 2 },
+                { id: 47, difficulty: 'Difícil', question: "No centrossomo, os dímeros αβ-tubulina são adicionados ao complexo do anel de γ-tubulina. Qual extremidade do microtúbulo fica inserida no centrossomo?", topic: "O Centrossomo (MTOC)", options: ["A extremidade mais (+)", "A extremidade menos (-)", "Ambas as extremidades", "Nenhuma, ele cresce livre e depois se ancora"], correctAnswer: 1 },
+                { id: 48, difficulty: 'Difícil', question: "Qual o papel da Miosina em células NÃO musculares?", topic: "Contração Muscular (Miosina)", options: ["Ela não existe em células não musculares", "Ela forma filamentos intermediários", "Ela atua como proteína motora sobre filamentos de actina (ex: anel contrátil, transporte de vesículas)", "Ela organiza os microtúbulos"], correctAnswer: 2 },
+                { id: 49, difficulty: 'Difícil', question: "Qual a função das 'proteínas de capeamento' (capping) da actina?", topic: "Proteínas Acessórias (ABPs)", options: ["Iniciar a polimerização", "Bloquear uma das extremidades (geralmente a +), estabilizando o filamento", "Ligar a actina aos microtúbulos", "Cortar o filamento ao meio"], correctAnswer: 1 },
+                { id: 50, difficulty: 'Difícil', question: "A 'instabilidade dinâmica' dos microtúbulos é crucial para qual processo celular?", topic: "Instabilidade Dinâmica e Fármacos", options: ["Formação de microvilosidades estáveis", "Contração muscular", "Exploração do citoplasma e captura de cromossomos na mitose", "Resistência da pele ao estresse mecânico"], correctAnswer: 2 },
+                { id: 51, difficulty: 'Difícil', question: "O que é o 'Axonema'?", topic: "Estrutura e Polaridade", options: ["O feixe de actina dentro de uma microvilosidade", "O arranjo '9+2' de microtúbulos estáveis dentro de um cílio ou flagelo", "O complexo de lâminas nucleares que sustenta o núcleo", "O filamento de miosina espesso no sarcômero"], correctAnswer: 1 },
+                { id: 52, difficulty: 'Difícil', question: "A montagem dos FIs é única. Os monômeros formam dímeros, que formam tetrâmeros. Como os dímeros se associam para formar tetrâmeros?", topic: "Estrutura e Montagem", options: ["De forma polarizada (cabeça-cauda)", "De forma alternada (antiparalela), o que torna o tetrâmero não-polar", "Em um anel de 13 unidades", "Com a ajuda de ATP e cálcio"], correctAnswer: 1 },
+                { id: 53, difficulty: 'Difícil', question: "O 'Treadmilling' é um comportamento onde a adição de monômeros na extremidade (+) é balanceada pela remoção na extremidade (-). Isso pode ocorrer em qual filamento?", topic: "Estrutura e Polaridade", options: ["Filamentos de Actina", "Filamentos Intermediários", "Lâminas Nucleares", "Filamentos de Queratina"], correctAnswer: 0 },
+                { id: 54, difficulty: 'Difícil', isGraphic: true, question: "No diagrama da Epidermólise Bolhosa (Page 16), o 'ponto de descolamento' (ruptura) ocorre dentro da célula basal por falha de quais proteínas?", topic: "Doenças Associadas", options: ["Colágeno tipo VII", "Integrina e Laminina", "Queratina tipo 5 & 14 ou Plectina", "Membrana densa"], correctAnswer: 2 },
+                { id: 55, difficulty: 'Difícil', isGraphic: true, question: "No diagrama do sarcômero (Page 36), qual proteína elástica gigante conecta o filamento espesso (Miosina) ao Disco Z?", topic: "Contração Muscular (Miosina)", options: ["Nebulina", "Titina", "Tropomiosina", "Actina"], correctAnswer: 1 },
+                { id: 56, difficulty: 'Difícil', isGraphic: true, question: "No diagrama de Cílios/Flagelos (Page 30), o que conecta os pares de microtúbulos externos ao microtúbulo central?", topic: "Estrutura e Polaridade", options: ["Raio radial", "Nexina", "Braço de dineína", "Camada interna"], correctAnswer: 0 },
+                { id: 57, difficulty: 'Difícil', isGraphic: true, question: "No diagrama de Cílios/Flagelos (Page 30), qual proteína motora causa o movimento (curvatura) ao deslizar um par de microtúbulos sobre o outro?", topic: "Transporte e Proteínas Motoras", options: ["Nexina", "Cinesina", "Miosina", "Braço de Dineína"], correctAnswer: 3 },
+                { id: 58, difficulty: 'Difícil', isGraphic: true, question: "No diagrama do sarcômero (Page 36), qual proteína longa e fina está enrolada ao longo do filamento de actina, regulando a ligação da miosina?", topic: "Contração Muscular (Miosina)", options: ["Tropomiosina", "Titina", "Nebulina", "Tropomodulina"], correctAnswer: 0 },
+                { id: 59, difficulty: 'Difícil', isGraphic: true, question: "No diagrama da microvilosidade (Page 34), qual proteína forma feixes paralelos de actina?", topic: "Proteínas Acessórias (ABPs)", options: ["Espectrina", "Miosina 7b", "Fimbrina", "Vilina"], correctAnswer: 2 },
+                { id: 60, difficulty: 'Difícil', isGraphic: true, question: "No diagrama da microvilosidade (Page 34), qual proteína ancora os feixes de actina na 'Rede terminal'?", topic: "Proteínas Acessórias (ABPs)", options: ["Espectrina", "Espin", "Fimbrina", "Vilina"], correctAnswer: 0 }
+            ];
+
+
+            const startBtn = document.getElementById('quiz-start-btn');
+            const restartBtn = document.getElementById('restart-quiz-btn');
+            const resetBtn = document.getElementById('reset-progress-btn'); 
+            const startArea = document.getElementById('start-area'); // New start area container
+            const quizContainer = document.getElementById('quiz-container');
+            const resultsContainer = document.getElementById('quiz-results');
+            const questionEl = document.getElementById('quiz-question');
+            const optionsEl = document.getElementById('quiz-options');
+            const questionCounterDisplay = document.getElementById('question-counter-display');
+            const progressBarFill = document.getElementById('progress-bar-fill');
+            const progressLabel = document.getElementById('progress-label');
+            const timerDisplay = document.getElementById('timer-display');
+            
+            let currentQuestionIndex = 0;
+            let score = 0;
+            let missedTopics = [];
+            let activeQuiz = [];
+            let correctlyAnsweredIds = [];
+
+            let questionTimer;
+            let countdownInterval;
+            const TIMER_DURATION = 30; 
+
+            function loadProgress() {
+                const savedProgress = localStorage.getItem('bioquiz_correctlyAnsweredIds');
+                correctlyAnsweredIds = savedProgress ? JSON.parse(savedProgress) : [];
+                updateProgressBar();
+                checkCompletion(); // Check if all questions are answered on load
+            }
+
+            function saveProgress() {
+                localStorage.setItem('bioquiz_correctlyAnsweredIds', JSON.stringify(correctlyAnsweredIds));
+            }
+
+            function updateProgressBar() {
+                const totalQuestions = questionBank.length;
+                const answeredCount = correctlyAnsweredIds.length;
+                const percentage = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
+                
+                progressBarFill.style.width = `${percentage}%`;
+                progressBarFill.textContent = `${percentage}%`;
+                progressLabel.textContent = `Progresso: ${answeredCount} de ${totalQuestions} questões dominadas`;
+            }
+
+            function checkCompletion() {
+                const availableQuestions = questionBank.filter(q => !correctlyAnsweredIds.includes(q.id));
+                if (availableQuestions.length === 0) {
+                    startBtn.disabled = true;
+                    startBtn.textContent = "Parabéns, você dominou tudo!";
+                } else {
+                    startBtn.disabled = false;
+                    startBtn.textContent = "Começar Quiz";
+                }
+            }
+            
+            function startQuiz() {
+                const availableQuestions = questionBank.filter(q => !correctlyAnsweredIds.includes(q.id));
+                
+                if (availableQuestions.length === 0) {
+                     checkCompletion();
+                     return;
+                }
+
+                activeQuiz = [...availableQuestions].sort(() => 0.5 - Math.random()).slice(0, 20);
+                
+                currentQuestionIndex = 0;
+                score = 0;
+                missedTopics = [];
+                
+                startArea.classList.add('hidden');
+                resultsContainer.classList.add('hidden');
+                quizContainer.classList.remove('hidden');
+                showQuestion();
+            }
+
+            function startTimer() {
+                clearTimeout(questionTimer);
+                clearInterval(countdownInterval);
+
+                let timeLeft = TIMER_DURATION;
+                timerDisplay.textContent = timeLeft;
+                timerDisplay.className = 'absolute top-10 left-10 w-11 h-11 rounded-full bg-white/40 border-2 border-slate-600 flex items-center justify-center text-base font-bold text-slate-800 transition-all duration-300 ease-in-out';
+                
+                countdownInterval = setInterval(() => {
+                    timeLeft--;
+                    timerDisplay.textContent = timeLeft;
+                    if (timeLeft <= 10 && timeLeft > 5) {
+                        timerDisplay.classList.add('warning');
+                    } else if (timeLeft <= 5) {
+                        timerDisplay.classList.add('danger');
+                    }
+                }, 1000);
+
+                questionTimer = setTimeout(() => {
+                    clearInterval(countdownInterval);
+                    handleTimeUp();
+                }, TIMER_DURATION * 1000);
+            }
+
+            function handleTimeUp() {
+                 selectAnswer(null);
+            }
+
+            function showQuestion() {
+                resetState();
+                if (currentQuestionIndex >= activeQuiz.length) {
+                    showResults();
+                    return;
+                }
+                const questionData = activeQuiz[currentQuestionIndex];
+
+                questionCounterDisplay.textContent = `${currentQuestionIndex + 1}/${activeQuiz.length}`;
+                questionCounterDisplay.classList.remove('facil-bg', 'media-bg', 'dificil-bg');
+                if (questionData.difficulty === 'Fácil') {
+                    questionCounterDisplay.classList.add('facil-bg');
+                } else if (questionData.difficulty === 'Média') {
+                    questionCounterDisplay.classList.add('media-bg');
+                } else if (questionData.difficulty === 'Difícil') {
+                    questionCounterDisplay.classList.add('dificil-bg');
+                }
+
+                if (questionData.isGraphic && questionData.svgId) {
+                    const svgContainer = document.getElementById(questionData.svgId);
+                    if (svgContainer) {
+                        const svgElement = svgContainer.querySelector('svg').cloneNode(true);
+                        svgElement.classList.add('quiz-question-svg');
+                        svgElement.style.maxWidth = '400px';
+                        svgElement.style.margin = '0 auto 1.5rem auto';
+                        svgElement.style.backgroundColor = 'rgba(255,255,255,0.4)';
+                        svgElement.style.borderRadius = '1rem';
+                        svgElement.style.padding = '0.5rem';
+                        questionEl.parentNode.insertBefore(svgElement, questionEl);
+                    }
+                }
+
+                questionEl.textContent = questionData.question;
+                
+                questionData.options.forEach((option, index) => {
+                    const li = document.createElement('li');
+                    li.textContent = option;
+                    li.classList.add('quiz-option');
+                    li.dataset.index = index;
+                    li.addEventListener('click', selectAnswer);
+                    optionsEl.appendChild(li);
+                });
+                startTimer();
+            }
+
+            function resetState() {
+                clearTimeout(questionTimer);
+                clearInterval(countdownInterval);
+                const existingSvg = quizContainer.querySelector('.quiz-question-svg');
+                if (existingSvg) {
+                    existingSvg.remove();
+                }
+                while(optionsEl.firstChild) {
+                    optionsEl.removeChild(optionsEl.firstChild);
+                }
+                document.body.classList.remove('correct-bg', 'incorrect-bg');
+            }
+            
+            function selectAnswer(e) {
+                clearTimeout(questionTimer);
+                clearInterval(countdownInterval);
+
+                const selectedOption = e ? e.target : null;
+                Array.from(optionsEl.children).forEach(option => option.removeEventListener('click', selectAnswer));
+
+                const currentQuestion = activeQuiz[currentQuestionIndex];
+                const correctIndex = currentQuestion.correctAnswer;
+                let isCorrect = false;
+
+                if(selectedOption && parseInt(selectedOption.dataset.index) === correctIndex) {
+                    isCorrect = true;
+                }
+                
+                Array.from(optionsEl.children).forEach((optionNode, index) => {
+                    optionNode.classList.add('disabled');
+                    if (index === correctIndex) {
+                        optionNode.classList.add('correct-answer');
+                    }
+                });
+
+                if (isCorrect) {
+                    score++;
+                    if(selectedOption) selectedOption.classList.add('correct-answer');
+                    document.body.classList.add('correct-bg');
+                    if (!correctlyAnsweredIds.includes(currentQuestion.id)) {
+                        correctlyAnsweredIds.push(currentQuestion.id);
+                        saveProgress();
+                        updateProgressBar();
+                    }
+                } else {
+                    if (selectedOption) {
+                        selectedOption.classList.add('incorrect-answer');
+                    }
+                    missedTopics.push(currentQuestion.topic);
+                    document.body.classList.add('incorrect-bg');
+                }
+
+                setTimeout(() => {
+                    currentQuestionIndex++;
+                    if(currentQuestionIndex < activeQuiz.length) {
+                        showQuestion();
+                    } else {
+                        showResults();
+                    }
+                }, 2500); 
+            }
+            
+            function showResults() {
+                resetState();
+                quizContainer.classList.add('hidden');
+                resultsContainer.classList.remove('hidden');
+
+                const percentage = activeQuiz.length > 0 ? Math.round((score / activeQuiz.length) * 100) : 0;
+                document.getElementById('quiz-percentage').textContent = `${percentage}%`;
+                document.getElementById('stat-correct-count').textContent = `✔️ ${score} Acertos`;
+                document.getElementById('stat-incorrect-count').textContent = `❌ ${activeQuiz.length - score} Erros`;
+                
+                const missedListEl = document.getElementById('missed-topics-list');
+                missedListEl.innerHTML = '';
+                
+                if (missedTopics.some(t => t)) {
+                     const uniqueMissedTopics = [...new Set(missedTopics.filter(t => t))];
+                     uniqueMissedTopics.forEach(topicName => {
+                         const targetCard = Array.from(document.querySelectorAll('.topic-card .summary'))
+                             .find(s => s.textContent.trim() === topicName)?.parentElement;
+                         if (targetCard) {
+                             const bubble = document.createElement('li');
+                             bubble.textContent = topicName;
+                             bubble.classList.add('missed-topic-bubble');
+                             bubble.addEventListener('click', (e) => {
+                                 e.currentTarget.classList.add('visited-topic');
+                                 targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                 if (!targetCard.classList.contains('is-open')) {
+                                     toggleAccordion(targetCard);
+                                 }
+                             });
+                             missedListEl.appendChild(bubble);
+                         }
+                     });
+                } else {
+                     const congrats = document.createElement('li');
+                     if (activeQuiz.length > 0 && score === activeQuiz.length) {
+                         congrats.textContent = "Parabéns, você acertou tudo!";
+                         congrats.classList.add('text-green-600', 'font-semibold');
+                     } else {
+                         congrats.textContent = "Você não errou nenhuma questão com tópico associado. Bom trabalho!";
+                     }
+                     missedListEl.appendChild(congrats);
+                }
+                 checkCompletion();
+            }
+            
+            function resetProgress() {
+                if (confirm("Você tem certeza que deseja zerar todo o seu progresso? Esta ação não pode ser desfeita.")) {
+                    localStorage.removeItem('bioquiz_correctlyAnsweredIds');
+                    correctlyAnsweredIds = [];
+                    updateProgressBar();
+                    checkCompletion(); // Re-enable start button
+                    alert("Seu progresso foi zerado com sucesso!");
+                }
+            }
+
+            startBtn.addEventListener('click', startQuiz);
+            restartBtn.addEventListener('click', () => {
+                resultsContainer.classList.add('hidden');
+                startArea.classList.remove('hidden');
+                checkCompletion();
+            });
+            resetBtn.addEventListener('click', resetProgress);
+
+            loadProgress();
+        });
+    </script>
+</body>
+</html>
